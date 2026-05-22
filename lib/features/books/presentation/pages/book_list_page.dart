@@ -335,7 +335,7 @@ class _BookListPageState extends ConsumerState<BookListPage> {
               crossAxisCount: 2,
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
-              childAspectRatio: 0.62,
+              childAspectRatio: 0.78,
             ),
             delegate: SliverChildBuilderDelegate(
               (context, index) {

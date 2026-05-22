@@ -3,25 +3,44 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:bookbuddy/features/books/domain/entities/book.dart';
 import 'package:bookbuddy/features/books/presentation/notifiers/favorites_notifier.dart';
+import 'package:bookbuddy/features/books/presentation/notifiers/recent_viewed_notifier.dart';
 
-class BookDetailPage extends ConsumerWidget {
+class BookDetailPage extends ConsumerStatefulWidget {
   final Book book;
 
   const BookDetailPage({super.key, required this.book});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final favoritesNotifier = ref.read(favoritesNotifierProvider.notifier);
-    final isFavorite = favoritesNotifier.isFavorite(book.id);
+  ConsumerState<BookDetailPage> createState() => _BookDetailPageState();
+}
+
+class _BookDetailPageState extends ConsumerState<BookDetailPage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(recentViewedNotifierProvider.notifier).addViewed(widget.book);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final favoriteIds = ref.watch(favoriteIdsProvider);
+    final isFavorite = favoriteIds.contains(widget.book.id);
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF1A73E8),
         foregroundColor: Colors.white,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.pop(),
+        ),
         title: Text(
-          book.title,
+          widget.book.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -30,7 +49,9 @@ class BookDetailPage extends ConsumerWidget {
             icon: Icon(
               isFavorite ? Icons.bookmark : Icons.bookmark_border,
             ),
-            onPressed: () => favoritesNotifier.toggleFavorite(book),
+            onPressed: () => ref
+                .read(favoritesNotifierProvider.notifier)
+                .toggleFavorite(widget.book),
           ),
         ],
       ),
@@ -39,29 +60,21 @@ class BookDetailPage extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            if (book.thumbnail != null)
+            if (widget.book.thumbnail != null &&
+                widget.book.thumbnail!.isNotEmpty)
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: CachedNetworkImage(
-                  imageUrl: book.thumbnail!,
+                  imageUrl: widget.book.thumbnail!,
                   width: 150,
                   fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(
-                    width: 150,
-                    height: 200,
-                    color: Colors.grey[300],
-                  ),
-                  errorWidget: (_, __, ___) => Container(
-                    width: 150,
-                    height: 200,
-                    color: Colors.grey[300],
-                    child: const Icon(Icons.broken_image),
-                  ),
+                  placeholder: (_, __) => _coverPlaceholder(),
+                  errorWidget: (_, __, ___) => _coverPlaceholder(),
                 ),
               ),
             const SizedBox(height: 16),
             Text(
-              book.title,
+              widget.book.title,
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -69,7 +82,7 @@ class BookDetailPage extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              book.authors.join(', '),
+              widget.book.authors.join(', '),
               style: TextStyle(color: Colors.grey[600], fontSize: 16),
               textAlign: TextAlign.center,
             ),
@@ -79,7 +92,7 @@ class BookDetailPage extends ConsumerWidget {
               children: [
                 const Icon(Icons.calendar_today, size: 16, color: Colors.grey),
                 const SizedBox(width: 4),
-                Text(book.publishedDate ?? 'Unknown'),
+                Text(widget.book.publishedDate ?? 'Unknown'),
               ],
             ),
             const Padding(
@@ -97,12 +110,21 @@ class BookDetailPage extends ConsumerWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                book.description ?? 'No description available.',
+                widget.book.description ?? 'No description available.',
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _coverPlaceholder() {
+    return Container(
+      width: 150,
+      height: 200,
+      color: Colors.grey[300],
+      child: const Icon(Icons.broken_image),
     );
   }
 }

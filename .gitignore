@@ -1,6 +1,3 @@
-# Cursor
-cursor_reference.md
-
 # API keys (local only)
 lib/core/constants/api_keys.dart
 

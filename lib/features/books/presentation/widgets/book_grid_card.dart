@@ -29,7 +29,7 @@ class BookGridCard extends ConsumerWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -40,7 +40,7 @@ class BookGridCard extends ConsumerWidget {
                     child: book.thumbnail != null && book.thumbnail!.isNotEmpty
                         ? CachedNetworkImage(
                             imageUrl: book.thumbnail!,
-                            height: 120,
+                            height: 88,
                             width: double.infinity,
                             fit: BoxFit.cover,
                             placeholder: (_, __) => _imagePlaceholder(),
@@ -74,17 +74,17 @@ class BookGridCard extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
                 book.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
-                  fontSize: 13,
+                  fontSize: 12,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 book.authors.join(', '),
                 maxLines: 1,
@@ -100,7 +100,7 @@ class BookGridCard extends ConsumerWidget {
 
   Widget _imagePlaceholder() {
     return Container(
-      height: 120,
+      height: 88,
       width: double.infinity,
       color: Colors.grey[300],
       child: const Icon(Icons.broken_image, color: Colors.grey),
