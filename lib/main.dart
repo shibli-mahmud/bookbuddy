@@ -12,9 +12,9 @@ void main() async {
   AppConfig.init(
     flavorName: 'dev',
     baseUrl: 'https://www.googleapis.com/books/v1',
-    useOfflineFallback: true,
   );
   await Hive.initFlutter();
   await Hive.openBox(AppConstants.favoritesBox);
+  await Hive.openBox(AppConstants.recentViewedBox);
   runApp(const ProviderScope(child: App()));
 }

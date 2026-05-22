@@ -1,4 +1,4 @@
-// Book list screen with search, pagination, and pull-to-refresh.
+// Home screen with search, recently viewed, and favorites.
 
 import 'dart:async';
 
@@ -6,10 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:bookbuddy/config/app_config.dart';
-import 'package:bookbuddy/core/constants/app_constants.dart';
 import 'package:bookbuddy/core/errors/failures.dart';
+import 'package:bookbuddy/features/books/domain/entities/book.dart';
 import 'package:bookbuddy/features/books/presentation/notifiers/book_list_notifier.dart';
+import 'package:bookbuddy/features/books/presentation/notifiers/favorites_notifier.dart';
+import 'package:bookbuddy/features/books/presentation/notifiers/recent_viewed_notifier.dart';
 import 'package:bookbuddy/features/books/presentation/widgets/book_card.dart';
+import 'package:bookbuddy/features/books/presentation/widgets/book_grid_card.dart';
+import 'package:bookbuddy/features/books/presentation/widgets/compact_book_tile.dart';
 import 'package:bookbuddy/features/books/presentation/widgets/error_view.dart';
 import 'package:bookbuddy/features/books/presentation/widgets/loading_shimmer.dart';
 
@@ -22,9 +26,7 @@ class BookListPage extends ConsumerStatefulWidget {
 
 class _BookListPageState extends ConsumerState<BookListPage> {
   final _scrollController = ScrollController();
-  final _searchController = TextEditingController(
-    text: AppConstants.defaultQuery,
-  );
+  final _searchController = TextEditingController();
   Timer? _debounceTimer;
 
   @override
@@ -36,9 +38,8 @@ class _BookListPageState extends ConsumerState<BookListPage> {
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
-    if (!position.hasContentDimensions || position.maxScrollExtent <= 0) {
-      return;
-    }
+    if (!position.hasContentDimensions) return;
+    if (ref.read(searchQueryProvider).trim().isEmpty) return;
     if (position.pixels >= position.maxScrollExtent - 200) {
       ref.read(bookListNotifierProvider.notifier).loadMore();
     }
@@ -51,6 +52,15 @@ class _BookListPageState extends ConsumerState<BookListPage> {
     });
   }
 
+  void _clearSearch() {
+    _searchController.clear();
+    ref.read(searchQueryProvider.notifier).state = '';
+  }
+
+  void _openBook(Book book) {
+    context.push('/book/${book.id}', extra: book);
+  }
+
   @override
   void dispose() {
     _debounceTimer?.cancel();
@@ -61,7 +71,11 @@ class _BookListPageState extends ConsumerState<BookListPage> {
 
   @override
   Widget build(BuildContext context) {
+    final searchQuery = ref.watch(searchQueryProvider);
+    final isSearching = searchQuery.trim().isNotEmpty;
     final bookListAsync = ref.watch(bookListNotifierProvider);
+    final recentAsync = ref.watch(recentViewedNotifierProvider);
+    final favoritesAsync = ref.watch(favoritesNotifierProvider);
     final flavor = AppConfig.instance.flavorName;
     final isDev = flavor == 'dev';
 
@@ -93,44 +107,71 @@ class _BookListPageState extends ConsumerState<BookListPage> {
           ],
         ),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              controller: _searchController,
-              decoration: const InputDecoration(
-                hintText: 'Search books...',
-                prefixIcon: Icon(Icons.search),
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          if (isSearching) {
+            await ref.read(bookListNotifierProvider.notifier).refresh();
+          }
+          ref.invalidate(recentViewedNotifierProvider);
+          ref.invalidate(favoritesNotifierProvider);
+        },
+        child: CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText:
+                        'Search by title, author, or keyword (e.g. flutter, fiction)',
+                    hintStyle: TextStyle(color: Colors.grey[500], fontSize: 14),
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: isSearching
+                        ? IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: _clearSearch,
+                            tooltip: 'Clear search',
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: const OutlineInputBorder(),
+                  ),
+                  onChanged: _onSearchChanged,
+                  textInputAction: TextInputAction.search,
+                ),
               ),
-              onChanged: _onSearchChanged,
             ),
-          ),
-          Expanded(
-            child: bookListAsync.when(
-              loading: () {
-                final previous = bookListAsync.valueOrNull;
-                if (previous != null && previous.books.isNotEmpty) {
-                  return _buildBookList(previous);
-                }
-                return const LoadingShimmer();
-              },
-              error: (error, _) => ErrorView(
-                message: error is Failure
-                    ? error.message
-                    : error.toString(),
-                onRetry: () =>
-                    ref.invalidate(bookListNotifierProvider),
-              ),
-              data: (state) {
-                if (state.books.isEmpty) {
-                  return const Center(child: Text('No books found.'));
-                }
-                return _buildBookList(state);
-              },
+            if (isSearching) ..._buildSearchSlivers(bookListAsync),
+            SliverToBoxAdapter(
+              child: _sectionHeader('Recently Viewed', Icons.history),
+            ),
+            _buildRecentSliver(recentAsync),
+            SliverToBoxAdapter(
+              child: _sectionHeader('Favorites', Icons.bookmark),
+            ),
+            _buildFavoritesSliver(favoritesAsync),
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(String title, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: const Color(0xFF1A73E8)),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
             ),
           ),
         ],
@@ -138,41 +179,177 @@ class _BookListPageState extends ConsumerState<BookListPage> {
     );
   }
 
-  Widget _buildBookList(BookListState state) {
-    return RefreshIndicator(
-      onRefresh: () => ref.read(bookListNotifierProvider.notifier).refresh(),
-      child: ListView.builder(
-        controller: _scrollController,
-        itemCount: state.books.length + 1,
-        itemBuilder: (context, index) {
-          if (index == state.books.length) {
-            if (state.isLoadingMore) {
-              return const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              );
-            }
-            if (!state.hasMore) {
-              return const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: Text('No more books')),
-              );
-            }
-            return const SizedBox.shrink();
+  List<Widget> _buildSearchSlivers(AsyncValue<BookListState> bookListAsync) {
+    return [
+      const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text(
+            'Search Results',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF1A73E8),
+            ),
+          ),
+        ),
+      ),
+      bookListAsync.when(
+        loading: () => const SliverToBoxAdapter(
+          child: SizedBox(height: 280, child: LoadingShimmer()),
+        ),
+        error: (error, _) => SliverToBoxAdapter(
+          child: SizedBox(
+            height: 200,
+            child: ErrorView(
+              message: error is Failure ? error.message : error.toString(),
+              onRetry: () => ref.invalidate(bookListNotifierProvider),
+            ),
+          ),
+        ),
+        data: (state) {
+          if (state.books.isEmpty) {
+            return const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: Text('No books found.')),
+              ),
+            );
           }
-          final book = state.books[index];
-          return BookCard(
-            book: book,
-            onTap: () => context.go('/book/${book.id}', extra: book),
+          return SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                if (index == state.books.length) {
+                  if (state.isLoadingMore) {
+                    return const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    );
+                  }
+                  if (!state.hasMore) {
+                    return const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: Text('No more books')),
+                    );
+                  }
+                  return const SizedBox.shrink();
+                }
+                final book = state.books[index];
+                return BookCard(
+                  book: book,
+                  onTap: () => _openBook(book),
+                );
+              },
+              childCount: state.books.length + 1,
+            ),
           );
         },
       ),
+    ];
+  }
+
+  Widget _buildRecentSliver(AsyncValue<List<Book>> recentAsync) {
+    return recentAsync.when(
+      loading: () => const SliverToBoxAdapter(
+        child: SizedBox(
+          height: 180,
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+      ),
+      error: (_, __) => const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text('Could not load recently viewed books.'),
+        ),
+      ),
+      data: (books) {
+        if (books.isEmpty) {
+          return const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                'Books you open will appear here.',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+          );
+        }
+        return SliverToBoxAdapter(
+          child: SizedBox(
+            height: 190,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: books.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final book = books[index];
+                return CompactBookTile(
+                  book: book,
+                  onTap: () => _openBook(book),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFavoritesSliver(AsyncValue<List<Book>> favoritesAsync) {
+    return favoritesAsync.when(
+      loading: () => const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+      ),
+      error: (_, __) => const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text('Could not load favorites.'),
+        ),
+      ),
+      data: (books) {
+        if (books.isEmpty) {
+          return const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                'Tap the bookmark icon on a book to save it here.',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+          );
+        }
+        return SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.62,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final book = books[index];
+                return BookGridCard(
+                  book: book,
+                  onTap: () => _openBook(book),
+                );
+              },
+              childCount: books.length,
+            ),
+          ),
+        );
+      },
     );
   }
 }

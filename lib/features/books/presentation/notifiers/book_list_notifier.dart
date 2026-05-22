@@ -7,9 +7,7 @@ import 'package:bookbuddy/features/books/data/repositories/book_repository_impl.
 import 'package:bookbuddy/features/books/domain/entities/book.dart';
 import 'package:bookbuddy/features/books/domain/usecases/get_books_usecase.dart';
 
-final searchQueryProvider = StateProvider<String>(
-  (ref) => AppConstants.defaultQuery,
-);
+final searchQueryProvider = StateProvider<String>((ref) => '');
 
 class BookListState {
   final List<Book> books;
@@ -21,6 +19,8 @@ class BookListState {
     required this.hasMore,
     this.isLoadingMore = false,
   });
+
+  static const empty = BookListState(books: [], hasMore: false);
 
   BookListState copyWith({
     List<Book>? books,
@@ -37,62 +37,65 @@ class BookListState {
 
 class BookListNotifier extends AsyncNotifier<BookListState> {
   int _startIndex = 0;
-  bool _isLoadingFirstPage = false;
-  bool _isRefreshing = false;
 
   @override
   Future<BookListState> build() async {
     ref.listen(searchQueryProvider, (previous, next) {
-      if (previous != null && previous != next) {
-        refresh();
+      if (previous != next) {
+        if (next.trim().isEmpty) {
+          state = const AsyncData(BookListState.empty);
+        } else {
+          refresh();
+        }
       }
     });
+
+    final query = ref.read(searchQueryProvider);
+    if (query.trim().isEmpty) {
+      return BookListState.empty;
+    }
     return _loadFirstPage();
   }
 
   Future<BookListState> _loadFirstPage() async {
-    if (_isLoadingFirstPage) {
-      return state.valueOrNull ??
-          const BookListState(books: [], hasMore: false);
+    final query = ref.read(searchQueryProvider).trim();
+    if (query.isEmpty) {
+      return BookListState.empty;
     }
-    _isLoadingFirstPage = true;
-    try {
-      _startIndex = 0;
-      final query = ref.read(searchQueryProvider);
-      final useCase = GetBooksUseCase(ref.read(bookRepositoryProvider));
-      final result = await useCase(query: query, startIndex: 0);
 
-      return switch (result) {
-        Success(:final data) => BookListState(
-            books: data,
-            hasMore: data.length >= AppConstants.pageSize,
-          ),
-        ResultFailure(:final failure) => throw failure,
-      };
-    } finally {
-      _isLoadingFirstPage = false;
-    }
+    _startIndex = 0;
+    final useCase = GetBooksUseCase(ref.read(bookRepositoryProvider));
+    final result = await useCase(query: query, startIndex: 0);
+
+    return switch (result) {
+      Success(:final data) => BookListState(
+          books: data,
+          hasMore: data.length >= AppConstants.pageSize,
+        ),
+      ResultFailure(:final failure) => throw failure,
+    };
   }
 
   Future<void> refresh() async {
-    if (_isRefreshing) return;
-    _isRefreshing = true;
-    try {
-      state = await AsyncValue.guard(() => _loadFirstPage());
-    } finally {
-      _isRefreshing = false;
+    if (ref.read(searchQueryProvider).trim().isEmpty) {
+      state = const AsyncData(BookListState.empty);
+      return;
     }
+    state = await AsyncValue.guard(() => _loadFirstPage());
   }
 
   Future<void> loadMore() async {
     final current = state.valueOrNull;
-    if (current == null || !current.hasMore || current.isLoadingMore) {
+    if (current == null ||
+        !current.hasMore ||
+        current.isLoadingMore ||
+        ref.read(searchQueryProvider).trim().isEmpty) {
       return;
     }
 
     state = AsyncData(current.copyWith(isLoadingMore: true));
     _startIndex += AppConstants.pageSize;
-    final query = ref.read(searchQueryProvider);
+    final query = ref.read(searchQueryProvider).trim();
     final useCase = GetBooksUseCase(ref.read(bookRepositoryProvider));
     final result = await useCase(query: query, startIndex: _startIndex);
 

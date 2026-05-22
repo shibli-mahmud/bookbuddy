@@ -14,12 +14,8 @@ class BookCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final favorites = ref.watch(favoritesNotifierProvider);
-    final isFavorite = favorites.when(
-      data: (_) => ref.read(favoritesNotifierProvider.notifier).isFavorite(book.id),
-      loading: () => false,
-      error: (_, __) => false,
-    );
+    final favoriteIds = ref.watch(favoriteIdsProvider);
+    final isFavorite = favoriteIds.contains(book.id);
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -36,23 +32,16 @@ class BookCard extends ConsumerWidget {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: CachedNetworkImage(
-                  imageUrl: book.thumbnail ?? '',
-                  width: 80,
-                  height: 110,
-                  fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(
-                    width: 80,
-                    height: 110,
-                    color: Colors.grey[300],
-                  ),
-                  errorWidget: (_, __, ___) => Container(
-                    width: 80,
-                    height: 110,
-                    color: Colors.grey[300],
-                    child: const Icon(Icons.broken_image, color: Colors.grey),
-                  ),
-                ),
+                child: book.thumbnail != null && book.thumbnail!.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: book.thumbnail!,
+                        width: 80,
+                        height: 110,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => _placeholder(),
+                        errorWidget: (_, __, ___) => _placeholder(),
+                      )
+                    : _placeholder(),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -73,10 +62,19 @@ class BookCard extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        Icon(
-                          isFavorite ? Icons.bookmark : Icons.bookmark_border,
-                          size: 20,
-                          color: const Color(0xFF1A73E8),
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          icon: Icon(
+                            isFavorite
+                                ? Icons.bookmark
+                                : Icons.bookmark_border,
+                            size: 22,
+                            color: const Color(0xFF1A73E8),
+                          ),
+                          onPressed: () => ref
+                              .read(favoritesNotifierProvider.notifier)
+                              .toggleFavorite(book),
                         ),
                       ],
                     ),
@@ -104,6 +102,15 @@ class BookCard extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _placeholder() {
+    return Container(
+      width: 80,
+      height: 110,
+      color: Colors.grey[300],
+      child: const Icon(Icons.broken_image, color: Colors.grey),
     );
   }
 }
